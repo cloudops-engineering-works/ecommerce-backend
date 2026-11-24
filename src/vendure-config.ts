@@ -16,6 +16,7 @@ const IS_DEV = process.env.APP_ENV === 'dev';
 // PORT wins because hosting platforms inject it into the environment at runtime, and that
 // must take precedence over any value baked into the .env file at scaffold time.
 const serverPort = +process.env.PORT || +process.env.VENDURE_SERVER_PORT || 3000;
+const STOREFRONT_URL = process.env.STOREFRONT_URL || 'http://localhost:3001';
 
 export const config: VendureConfig = {
     apiOptions: {
@@ -72,7 +73,7 @@ export const config: VendureConfig = {
             // For local dev, the correct value for assetUrlPrefix should
             // be guessed correctly, but for production it will usually need
             // to be set manually to match your production url.
-            assetUrlPrefix: IS_DEV ? undefined : 'https://www.my-shop.com/assets/',
+            assetUrlPrefix: IS_DEV ? undefined : process.env.ASSET_URL_PREFIX,
         }),
         DefaultSchedulerPlugin.init(),
         DefaultJobQueuePlugin.init({ useDatabaseForBuffer: true }),
@@ -101,11 +102,11 @@ export const config: VendureConfig = {
                 // No storefront was created, so port 3001 is only a placeholder:
                 // nothing is listening on it until you point these at your own storefront.
                 fromAddress: '"example" <noreply@example.com>',
-                verifyEmailAddressUrl: 'http://localhost:3001/verify',
-                passwordResetUrl: 'http://localhost:3001/reset-password',
-                changeEmailAddressUrl: 'http://localhost:3001/account/verify-email',
+                verifyEmailAddressUrl: `${STOREFRONT_URL}/verify`,
+                passwordResetUrl: `${STOREFRONT_URL}/reset-password`,
+                changeEmailAddressUrl: `${STOREFRONT_URL}/account/verify-email`,
                 // The URL of the password reset page of the Vendure Dashboard.
-                adminPasswordResetUrl: `http://localhost:${serverPort}/dashboard/reset-password`
+                adminPasswordResetUrl: `${STOREFRONT_URL}/dashboard/reset-password`
             },
         }),
         DashboardPlugin.init({
