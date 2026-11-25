@@ -1,0 +1,50 @@
+name: Backend CI/CD
+
+on:
+  push:
+    branches:
+      - develop
+      - staging
+      - main
+      - prod
+
+jobs:
+  detect-env:
+    name: Detect Target Environment
+    runs-on: ubuntu-latest
+    outputs:
+      env_name: ${{ steps.set-env.outputs.env_name }}
+    steps:
+      - name: Map branch to GitHub Environment
+        id: set-env
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          case "$BRANCH_NAME" in
+            develop|staging)
+              echo "env_name=Staging" >> "$GITHUB_OUTPUT"
+              ;;
+            main|prod)
+              echo "env_name=Production" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported branch: $BRANCH_NAME"
+              exit 1
+              ;;
+          esac
+
+  build-and-push:
+    name: Build, Push & Update GitOps
+    needs: detect-env
+    runs-on: ubuntu-latest
+    environment: ${{ needs.detect-env.outputs.env_name }}
+    steps:
+      - name: Verify resolved environment configuration
+        run: |
+          echo "Branch:      ${{ github.ref_name }}"
+          echo "Environment: ${{ needs.detect-env.outputs.env_name }}"
+          echo "Registry:    ${{ vars.REGISTRY }}"
+          echo "Image:       ${{ vars.IMAGE_NAME }}"
+          echo "Tag Prefix:  ${{ vars.TAG_PREFIX }}"
+          echo "GitOps Repo: ${{ vars.GITOPS_REPO }}"
+          echo "Values File: ${{ vars.GITOPS_VALUES_FILE }}"
