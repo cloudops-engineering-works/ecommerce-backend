@@ -81,3 +81,34 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha,scope=backend-${{ vars.TAG_PREFIX }}
           cache-to: type=gha,mode=max,scope=backend-${{ vars.TAG_PREFIX }}
+      
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GITOPS_REPO }}
+          token: ${{ secrets.GITOPS_TOKEN }}
+          ref: main
+          path: gitops-repo
+
+      - name: Update image tag and push to GitOps repository
+        env:
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+          VALUES_FILE: ${{ vars.GITOPS_VALUES_FILE }}
+          TARGET_ENV: ${{ needs.detect-env.outputs.env_name }}
+        run: |
+          cd gitops-repo
+
+          yq -i '.image.tag = strenv(IMAGE_TAG)' "$VALUES_FILE"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet "$VALUES_FILE"; then
+            echo "No tag change detected in $VALUES_FILE; skipping commit."
+            exit 0
+          fi
+
+          git add "$VALUES_FILE"
+          git commit -m "chore(${TARGET_ENV}): update ecommerce-backend image to ${IMAGE_TAG}"
+          git pull --rebase origin main
+          git push origin main
