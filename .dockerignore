@@ -8,3 +8,6 @@ dist
 *.log
 # Emails written by the EmailPlugin file transport. The plugin creates the directory when it needs it.
 static/email/test-emails
+# Images uploaded while running locally. The image starts with an empty
+# directory; deployed, uploads go to a persistent volume mounted there.
+static/assets

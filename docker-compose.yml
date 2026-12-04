@@ -16,11 +16,13 @@ services:
         volumes:
             - postgres_db_data:/var/lib/postgresql/data
         ports:
-            - "6543:5432"
+            # The host port comes from DB_PORT in .env, so the server connects to it as configured
+            - "${DB_PORT:-6543}:5432"
         environment:
-            POSTGRES_DB: vendure
-            POSTGRES_USER: vendure
-            POSTGRES_PASSWORD: x577LmZAJpH6Q87V760vHg
+            # Read from .env, so no password is kept in this file
+            POSTGRES_DB: ${DB_NAME:-vendure}
+            POSTGRES_USER: ${DB_USERNAME:-vendure}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
         labels:
             - "io.vendure.create.name=ecommerce-backend"
 
@@ -32,7 +34,7 @@ services:
             #MYSQL_ROOT_PASSWORD: 'ROOT'
             #MYSQL_DATABASE: vendure
             #MYSQL_USER: vendure
-            #MYSQL_PASSWORD: x577LmZAJpH6Q87V760vHg
+            #MYSQL_PASSWORD: ${DB_PASSWORD}
         #ports:
             #- "4306:3306"
         #labels:
@@ -46,7 +48,7 @@ services:
             #MARIADB_ROOT_PASSWORD: 'ROOT'
             #MARIADB_DATABASE: vendure
             #MARIADB_USER: vendure
-            #MARIADB_PASSWORD: x577LmZAJpH6Q87V760vHg
+            #MARIADB_PASSWORD: ${DB_PASSWORD}
         #ports:
             #- "3306:3306"
         #labels:
