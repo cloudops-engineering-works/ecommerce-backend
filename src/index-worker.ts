@@ -1,5 +1,8 @@
 import { bootstrapWorker } from '@vendure/core';
+import { APP_SETTINGS, checkSettings } from './check-settings';
 import { config } from './vendure-config';
+
+checkSettings(APP_SETTINGS);
 
 bootstrapWorker(config)
     .then(worker => worker.startJobQueue())

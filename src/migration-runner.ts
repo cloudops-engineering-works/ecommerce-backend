@@ -1,5 +1,8 @@
 import { runMigrations } from '@vendure/core';
+import { checkSettings, DATABASE_SETTINGS } from './check-settings';
 import { config } from './vendure-config';
+
+checkSettings(DATABASE_SETTINGS);
 
 // Runs the pending database migrations and exits. Meant to run once per
 // deploy, as a Kubernetes Job, before new server pods start.

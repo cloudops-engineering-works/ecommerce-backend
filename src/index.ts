@@ -1,5 +1,8 @@
 import { bootstrap, runMigrations } from '@vendure/core';
+import { APP_SETTINGS, checkSettings } from './check-settings';
 import { config } from './vendure-config';
+
+checkSettings(APP_SETTINGS);
 
 // Deployed, migrations run once per deploy in their own Job
 // (dist/migration-runner.js) before new server pods start. If every pod ran
