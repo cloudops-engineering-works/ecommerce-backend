@@ -3,6 +3,10 @@ import { config } from './vendure-config';
 
 bootstrapWorker(config)
     .then(worker => worker.startJobQueue())
-    .catch(err => {
-        console.log(err);
+    .then(worker => worker.startHealthCheckServer({
+        port: Number(process.env.WORKER_HEALTH_PORT || 3020),
+    }))
+    .catch(error => {
+        console.error('Vendure worker startup failed', error);
+        process.exit(1);
     });

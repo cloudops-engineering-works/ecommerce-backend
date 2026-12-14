@@ -3,112 +3,341 @@ name: Backend CI/CD
 on:
   push:
     branches:
-      - develop
-      - staging
       - main
       - prod
+      - staging
+      - develop
+      - 'feature/**'
+
+  pull_request:
+    branches:
+      - main
+      - prod
+      - staging
+      - develop
+
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  detect-env:
-    name: Detect Target Environment
-    runs-on: ubuntu-latest
-    outputs:
-      env_name: ${{ steps.set-env.outputs.env_name }}
-    steps:
-      - name: Map branch to GitHub Environment
-        id: set-env
-        env:
-          BRANCH_NAME: ${{ github.ref_name }}
-        run: |
-          case "$BRANCH_NAME" in
-            develop|staging)
-              echo "env_name=Staging" >> "$GITHUB_OUTPUT"
-              ;;
-            main|prod)
-              echo "env_name=Production" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "Unsupported branch: $BRANCH_NAME"
-              exit 1
-              ;;
-          esac
+env:
+  NODE_VERSION: '24'
+  LOCAL_IMAGE: ecommerce-backend:local
 
-  build-and-push:
-    name: Build, Push & Update GitOps
-    needs: detect-env
+jobs:
+
+  # ==========================================
+  # 1. Detect deployment environment
+  # ==========================================
+
+  detect-environment:
+    name: Detect environment
     runs-on: ubuntu-latest
-    environment: ${{ needs.detect-env.outputs.env_name }}
+
+    outputs:
+      environment: ${{ steps.detect.outputs.environment }}
+      deploy: ${{ steps.detect.outputs.deploy }}
+
+    steps:
+      - name: Detect Git branch
+        id: detect
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          ENVIRONMENT=""
+          DEPLOY=false
+
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            case "$GITHUB_REF" in
+              refs/heads/staging|refs/heads/develop)
+                ENVIRONMENT="staging"
+                DEPLOY=true
+                ;;
+              refs/heads/main|refs/heads/prod)
+                ENVIRONMENT="production"
+                DEPLOY=true
+                ;;
+            esac
+          fi
+
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
+
+          echo "Git ref: $GITHUB_REF"
+          echo "Environment: ${ENVIRONMENT:-CI only}"
+          echo "Deployment enabled: $DEPLOY"
+
+  # ==========================================
+  # 2. Continuous integration
+  # ==========================================
+
+  ci:
+    name: Build, test and scan
+    runs-on: ubuntu-latest
+    needs: detect-environment
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      - name: Validate shell scripts
+        run: |
+          bash -n scripts/create-local-env.sh
+          bash -n scripts/smoke-test.sh
+
+      - name: Generate local test environment
+        run: bash scripts/create-local-env.sh
+
+      - name: Validate Docker Compose
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker compose build
+
+      - name: Start integration environment
+        run: |
+          docker compose up -d \
+            --no-build \
+            --wait \
+            --wait-timeout 300
+
+      - name: Run backend smoke tests
+        run: bash scripts/smoke-test.sh
+
+      - name: Collect logs on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail=150
+
+      - name: Stop integration environment
+        if: always()
+        run: docker compose down --volumes
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Scan Docker image
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ${{ env.LOCAL_IMAGE }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
+
+      - name: Export validated Docker image
+        if: needs.detect-environment.outputs.deploy == 'true'
+        run: |
+          docker save "$LOCAL_IMAGE" | gzip > backend-image.tar.gz
+
+      - name: Upload validated image
+        if: needs.detect-environment.outputs.deploy == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-image
+          path: backend-image.tar.gz
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+
+  # ==========================================
+  # 3. Continuous delivery
+  # ==========================================
+
+  cd:
+    name: Publish and update GitOps
     permissions:
       contents: read
       packages: write
+    runs-on: ubuntu-latest
+
+    needs:
+      - detect-environment
+      - ci
+
+    if: needs.detect-environment.outputs.deploy == 'true'
+
+    environment:
+      name: ${{ needs.detect-environment.outputs.environment }}
+
+    concurrency:
+      group: backend-delivery-${{ needs.detect-environment.outputs.environment }}
+      cancel-in-progress: false
+
+    timeout-minutes: 20
+
+    env:
+      DEPLOY_ENV: ${{ needs.detect-environment.outputs.environment }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME }}
+      GITOPS_REPOSITORY: ${{ vars.GITOPS_REPOSITORY }}
+      GITOPS_BRANCH: ${{ vars.GITOPS_BRANCH }}
+      GITOPS_VALUES_FILE: ${{ vars.GITOPS_VALUES_FILE }}
+
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Generate immutable image tag
-        id: meta
-        env:
-          TAG_PREFIX: ${{ vars.TAG_PREFIX }}
-          FULL_SHA: ${{ github.sha }}
+      - name: Validate environment configuration
+        shell: bash
         run: |
-          SHORT_SHA="${FULL_SHA:0:7}"
-          echo "image_tag=${TAG_PREFIX}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "Generated tag: ${TAG_PREFIX}-${SHORT_SHA}"
+          set -Eeuo pipefail
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+          : "${IMAGE_NAME:?Missing IMAGE_NAME}"
+          : "${GITOPS_REPOSITORY:?Missing GITOPS_REPOSITORY}"
+          : "${GITOPS_BRANCH:?Missing GITOPS_BRANCH}"
+          : "${GITOPS_VALUES_FILE:?Missing GITOPS_VALUES_FILE}"
 
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
+          case "$DEPLOY_ENV" in
+            staging|production) ;;
+            *) echo "Invalid deployment environment"; exit 1 ;;
+          esac
+
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v4
         with:
-          registry: ${{ vars.REGISTRY }}
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          ref: ${{ env.GITOPS_BRANCH }}
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Validate GitOps values file
+        working-directory: gitops
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          test -f "$GITOPS_VALUES_FILE"
+
+          command -v yq
+
+          yq -e '.image.repository != null and .image.tag != null' \
+            "$GITOPS_VALUES_FILE" > /dev/null
+
+      - name: Download validated image
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-image
+
+      - name: Load Docker image
+        run: |
+          gzip -dc backend-image.tar.gz | docker load
+
+      - name: Generate image metadata
+        id: image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          REPOSITORY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
+          TAG="${DEPLOY_ENV}-${GITHUB_SHA}"
+
+          echo "repository=$REPOSITORY" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "reference=$REPOSITORY:$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          tags: |
-            ${{ vars.REGISTRY }}/${{ vars.IMAGE_NAME }}:${{ steps.meta.outputs.image_tag }}
-            ${{ vars.REGISTRY }}/${{ vars.IMAGE_NAME }}:${{ vars.TAG_PREFIX }}-latest
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha,scope=backend-${{ vars.TAG_PREFIX }}
-          cache-to: type=gha,mode=max,scope=backend-${{ vars.TAG_PREFIX }}
-      
-      - name: Checkout GitOps repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.GITOPS_REPO }}
-          token: ${{ secrets.GITOPS_TOKEN }}
-          ref: main
-          path: gitops-repo
-
-      - name: Update image tag and push to GitOps repository
+      - name: Push validated Docker image
         env:
-          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
-          VALUES_FILE: ${{ vars.GITOPS_VALUES_FILE }}
-          TARGET_ENV: ${{ needs.detect-env.outputs.env_name }}
+          IMAGE_REFERENCE: ${{ steps.image.outputs.reference }}
         run: |
-          cd gitops-repo
+          docker tag "$LOCAL_IMAGE" "$IMAGE_REFERENCE"
+          docker push "$IMAGE_REFERENCE"
 
-          yq -i '.image.tag = strenv(IMAGE_TAG)' "$VALUES_FILE"
+      - name: Update GitOps image version
+        working-directory: gitops
+        env:
+          IMAGE_REPOSITORY: ${{ steps.image.outputs.repository }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          yq -i '
+            .image.repository = strenv(IMAGE_REPOSITORY) |
+            .image.tag = strenv(IMAGE_TAG)
+          ' "$GITOPS_VALUES_FILE"
+
+          git diff --check
+          git diff -- "$GITOPS_VALUES_FILE"
+
+      - name: Commit and push GitOps update
+        working-directory: gitops
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
 
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if git diff --quiet "$VALUES_FILE"; then
-            echo "No tag change detected in $VALUES_FILE; skipping commit."
+          git add -- "$GITOPS_VALUES_FILE"
+
+          if git diff --cached --quiet; then
+            echo "GitOps image version is already current"
             exit 0
           fi
 
-          git add "$VALUES_FILE"
-          git commit -m "chore(${TARGET_ENV}): update ecommerce-backend image to ${IMAGE_TAG}"
-          git pull --rebase origin main
-          git push origin main
+          git commit -m \
+            "deploy(backend): update ${DEPLOY_ENV} to ${IMAGE_TAG}"
+
+          for attempt in 1 2 3 4 5; do
+            git fetch origin "$GITOPS_BRANCH"
+
+            git rebase "origin/$GITOPS_BRANCH" || {
+              git rebase --abort
+              exit 1
+            }
+
+            if git push origin "HEAD:refs/heads/${GITOPS_BRANCH}"; then
+              echo "GitOps update pushed successfully"
+              exit 0
+            fi
+
+            echo "Push failed; retrying ($attempt/5)"
+            sleep $((attempt * 3))
+          done
+
+          echo "Unable to push GitOps update"
+          exit 1
+
+      - name: Deployment summary
+        env:
+          IMAGE_REFERENCE: ${{ steps.image.outputs.reference }}
+        run: |
+          {
+            echo "## Backend delivery completed"
+            echo ""
+            echo "| Property | Value |"
+            echo "|---|---|"
+            echo "| Environment | $DEPLOY_ENV |"
+            echo "| Source branch | $GITHUB_REF_NAME |"
+            echo "| Commit | $GITHUB_SHA |"
+            echo "| Docker image | $IMAGE_REFERENCE |"
+            echo "| GitOps repository | $GITOPS_REPOSITORY |"
+            echo "| Values file | $GITOPS_VALUES_FILE |"
+            echo ""
+            echo "Argo CD is responsible for Kubernetes synchronization."
+          } >> "$GITHUB_STEP_SUMMARY"

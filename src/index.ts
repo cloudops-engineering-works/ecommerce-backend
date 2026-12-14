@@ -1,8 +1,11 @@
-import { bootstrap, runMigrations } from '@vendure/core';
+import { bootstrap } from '@vendure/core';
 import { config } from './vendure-config';
 
-runMigrations(config)
-    .then(() => bootstrap(config))
-    .catch(err => {
-        console.log(err);
+bootstrap(config)
+    .then(app => {
+        app.enableShutdownHooks();
+    })
+    .catch(error => {
+        console.error('Vendure API startup failed', error);
+        process.exit(1);
     });

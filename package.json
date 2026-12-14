@@ -13,7 +13,9 @@
     "build:dashboard": "vendure build dashboard",
     "start:server": "node ./dist/index.js",
     "start:worker": "node ./dist/index-worker.js",
-    "start": "vendure start all"
+    "start": "vendure start all",
+    "typecheck": "tsc --noEmit",
+    "start:migrate": "node ./dist/migration-runner.js"
   },
   "allowScripts": {
     "bcrypt": true,
@@ -21,6 +23,10 @@
     "sharp": true
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/credential-providers": "3.1189.0",
+    "@aws-sdk/lib-storage": "3.1189.0",
+    "@nestjs/common": "12.6.0",
     "@vendure/asset-server-plugin": "3.8.2",
     "@vendure/core": "3.8.2",
     "@vendure/dashboard": "3.8.2",
@@ -34,5 +40,8 @@
     "ts-node": "10.9.2",
     "typescript": "5.8.2",
     "vite": "7.3.8"
+  },
+  "engines": {
+    "node": ">=24 <25"
   }
 }
