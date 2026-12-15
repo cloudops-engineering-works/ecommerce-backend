@@ -13,7 +13,9 @@
     "build:dashboard": "vendure build dashboard",
     "start:server": "node ./dist/index.js",
     "start:worker": "node ./dist/index-worker.js",
-    "start": "vendure start all"
+    "start": "vendure start all",
+    "typecheck": "tsc --noEmit",
+    "start:migrate": "node ./dist/migration-runner.js"
   },
   "allowScripts": {
     "bcrypt": true,
@@ -21,18 +23,33 @@
     "sharp": true
   },
   "dependencies": {
-    "@vendure/asset-server-plugin": "3.8.2",
-    "@vendure/core": "3.8.2",
-    "@vendure/dashboard": "3.8.2",
-    "@vendure/email-plugin": "3.8.2",
-    "@vendure/graphiql-plugin": "3.8.2",
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/credential-providers": "3.1189.0",
+    "@aws-sdk/lib-storage": "3.1189.0",
+    "@nestjs/common": "12.6.0",
+    "@vendure/asset-server-plugin": "3.8.3",
+    "@vendure/core": "3.8.3",
+    "@vendure/dashboard": "3.8.3",
+    "@vendure/email-plugin": "3.8.3",
+    "@vendure/graphiql-plugin": "3.8.3",
     "dotenv": "18.0.10",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@vendure/cli": "3.8.2",
+    "@vendure/cli": "3.8.3",
     "ts-node": "10.9.2",
     "typescript": "5.8.2",
     "vite": "7.3.8"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "overrides": {
+    "ws": "8.23.2",
+    "@nestjs/graphql": "14.2.2",
+    "@graphql-tools/utils": "13.2.3",
+    "graphql-scalars": "2.0.1",
+    "nodemailer": "10.6.7",
+    "tar": "8.1.8"
   }
 }

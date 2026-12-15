@@ -1,12 +1,18 @@
-# .env holds local development settings (APP_ENV=dev) and secrets.
-# Pass production values to the container at run time instead.
-.env
-.env.*
+.git
+.github
 node_modules
 dist
-.git
+coverage
+.env
+.env.*
+!.env.example
 *.log
-# Emails written by the EmailPlugin file transport. The plugin creates the directory when it needs it.
+*.pem
+*.key
+*.crt
+.aws
+.ssh
+static/assets
 static/email/test-emails
 # Images uploaded while running locally. The image starts with an empty
 # directory; deployed, uploads go to a persistent volume mounted there.
