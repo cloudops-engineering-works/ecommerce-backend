@@ -8,7 +8,17 @@ RUN npm ci
 
 COPY . .
 
-RUN npm run build
+# Temporary configuration for Vendure dashboard compilation.
+# Runtime database settings are supplied by Kubernetes.
+RUN APP_ENV=dev \
+    DB_HOST=127.0.0.1 \
+    DB_PORT=5432 \
+    DB_NAME=build_placeholder \
+    DB_USERNAME=build_placeholder \
+    DB_PASSWORD=build_placeholder \
+    DB_SCHEMA=public \
+    DB_SSL_MODE=disable \
+    npm run build
 
 RUN test -f dist/index.js \
     && test -f dist/index-worker.js \
