@@ -34,10 +34,6 @@ export function databaseConfig() {
         throw new Error('Invalid DB_SSL_MODE');
     }
 
-    if (!isDev && sslMode !== 'verify-full') {
-        throw new Error('Deployed environments require PostgreSQL TLS');
-    }
-
     return {
         type: 'postgres' as const,
         host: requiredEnv('DB_HOST'),
