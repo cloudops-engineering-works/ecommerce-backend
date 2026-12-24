@@ -1,3 +1,4 @@
+
 name: Backend CI/CD
 
 on:
@@ -74,10 +75,9 @@ jobs:
   # ==========================================
 
   ci:
-    name: Build, test and scan
+    name: Validate source code
     runs-on: ubuntu-latest
-    needs: detect-environment
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
       - name: Checkout source
@@ -102,14 +102,47 @@ jobs:
           bash -n scripts/create-local-env.sh
           bash -n scripts/smoke-test.sh
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  # ==========================================
+  # 3. Build, test and scan Docker image
+  # ==========================================
+
+  image:
+    name: Build and validate Docker image
+    runs-on: ubuntu-latest
+
+    needs:
+      - detect-environment
+      - ci
+
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ env.LOCAL_IMAGE }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
       - name: Generate local test environment
         run: bash scripts/create-local-env.sh
 
       - name: Validate Docker Compose
         run: docker compose config --quiet
-
-      - name: Build Docker image
-        run: docker compose build
 
       - name: Start integration environment
         run: |
@@ -131,8 +164,14 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Scan Docker image
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ${{ env.LOCAL_IMAGE }}
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: false
 
       - name: Export validated Docker image
         if: needs.detect-environment.outputs.deploy == 'true'
@@ -150,19 +189,21 @@ jobs:
           if-no-files-found: error
 
   # ==========================================
-  # 3. Continuous delivery
+  # 4. Continuous delivery
   # ==========================================
 
   cd:
     name: Publish and update GitOps
+
     permissions:
       contents: read
       packages: write
+
     runs-on: ubuntu-latest
 
     needs:
       - detect-environment
-      - ci
+      - image
 
     if: needs.detect-environment.outputs.deploy == 'true'
 
