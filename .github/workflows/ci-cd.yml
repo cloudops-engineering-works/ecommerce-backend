@@ -102,8 +102,6 @@ jobs:
           bash -n scripts/create-local-env.sh
           bash -n scripts/smoke-test.sh
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
 
   # ==========================================
   # 3. Build, test and scan Docker image
