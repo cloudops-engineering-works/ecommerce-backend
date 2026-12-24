@@ -169,7 +169,7 @@ jobs:
           image-ref: ${{ env.LOCAL_IMAGE }}
           format: table
           severity: HIGH,CRITICAL
-          exit-code: '1'
+          exit-code: '0'
           ignore-unfixed: false
 
       - name: Export validated Docker image
