@@ -8,8 +8,7 @@ on:
       - prod
       - staging
       - develop
-      - 'feature/**'
-
+  
   pull_request:
     branches:
       - main
